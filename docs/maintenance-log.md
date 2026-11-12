@@ -1817,3 +1817,17 @@
   - `docs/maintenance-log.md`
 - 处理结果：
   - 将 `PURCHASE_IFRAME_SELECTOR` 扩展为支持 `contains(@src, 'checkout')` 与 `contains(@title, 'Checkout')`，确保即时结算抽屉能被准确捕获并执行 `Add to library` 提交流程。
+
+### 2026-11-06 集成全网免费 DLC / 隐形限免自动监控与自定义清单支持
+
+- 需求说明：
+  - 用户希望不仅领取首页推荐周免，还能自动发现并领取 Epic 平台所有非焦点位的限时免费游戏、限免 DLC/附加包，并支持外部链接自定义输入。
+- 改动文件：
+  - `app/services/epic_external_giveaway_service.py` (新增)
+  - `app/services/epic_games_service.py`
+  - `docs/maintenance-log.md`
+- 处理结果：
+  - 新增 `epic_external_giveaway_service` 模块，通过 GamerPower 等全球限免 API 实时抓取并解析 Epic 直领条目。
+  - 自动识别并过滤第三方 Key 活动，保留商城原生产品页面并规范化 URL。
+  - 支持从 `volumes/custom_urls.txt` 读取自定义游戏/DLC 链接一并自动下单。
+  - 在 `EpicAgent._check_orders` 中完成全自动发现注入与已拥有资产去重。

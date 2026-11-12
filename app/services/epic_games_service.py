@@ -34,6 +34,11 @@ try:
 except ImportError:  # pragma: no cover - 模块缺失时保持原有行为
     append_mobile_promotions = None
 
+try:
+    from services.epic_external_giveaway_service import append_external_giveaways
+except ImportError:
+    append_external_giveaways = None
+
 URL_CLAIM = "https://store.epicgames.com/en-US/free-games"
 URL_LOGIN = (
     f"https://www.epicgames.com/id/login?lang=en-US&noHostRedirect=true&redirectUrl={URL_CLAIM}"
@@ -360,6 +365,13 @@ class EpicAgent:
         if append_mobile_promotions is not None:
             self._promotions = await append_mobile_promotions(
                 self.page,
+                self._promotions,
+                product_url_prefix=URL_PRODUCT_PAGE,
+                exclude_offer_ids={item.offerId for item in self._orders},
+            )
+
+        if append_external_giveaways is not None:
+            self._promotions = await append_external_giveaways(
                 self._promotions,
                 product_url_prefix=URL_PRODUCT_PAGE,
                 exclude_offer_ids={item.offerId for item in self._orders},
