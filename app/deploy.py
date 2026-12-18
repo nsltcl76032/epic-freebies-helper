@@ -295,8 +295,15 @@ async def deploy():
         from services.web_login_server import start_login_web_server
         start_login_web_server(port=settings.WEB_LOGIN_PORT)
 
-    # Execute an immediate collection task (single- or multi-account)
-    await _run_accounts(headless=headless)
+    # Execute an immediate collection task (single- or multi-account).
+    # A failed claim must never take the process down: this call runs before the
+    # scheduler is registered, so a raised error exits the interpreter and, with
+    # `restart: always`, restarts the container straight into another full run
+    # forever — the scheduler would never be created and no daily check would run.
+    try:
+        await _run_accounts(headless=headless)
+    except Exception as exc:  # noqa: BLE001 - startup run must not be fatal
+        logger.error(f"Initial collection run failed, scheduler will still start: {exc!r}")
 
     # Skip scheduler setup if disabled in configuration
     if not settings.ENABLE_APSCHEDULER:

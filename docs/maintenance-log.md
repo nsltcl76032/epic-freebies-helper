@@ -1851,3 +1851,18 @@
 - 追加记录（同日，打码模型限额）：
   - 补领时 checkout 安全质询无法求解，日志报 `429 Your project has exceeded its monthly spending cap`，即 Gemini 项目月度额度用尽，`gemini-3.7/3.8-flash` 全部不可用。
   - 实测同一网关下 `gpt-5.6-luna` / `gpt-6-luna` 正常且支持视觉输入，已将 `GLM_MODEL` 切换为 `gpt-5.6-luna`。
+
+## 2026-12-18（追加）— 启动期领取失败导致进程退出，restart 策略形成重跑死循环
+
+- 症状：
+  - 部署后容器 `RestartCount=1`，且 09:06 重启后立即又跑了完整一轮领取，日志始终没有 `scheduler started` 与任务清单。
+  - 每轮都以 `Failed to confirm claim flow` 结束，随后进程退出并被 `restart: always` 拉起，构成「重启 → 全量重跑 → 再失败」的无限循环。
+- 根因判断：
+  - `deploy()` 在注册 APScheduler 之前直接 `await _run_accounts(...)`，该调用抛出的异常向上传播导致解释器退出。
+  - 调度型任务里的同类异常由 APScheduler 自行捕获（所以此前 08:13 出错时容器没重启），但启动期这一轮没有保护，因此一旦失败就永远走不到 `scheduler.start()`，每日检测形同不存在。
+- 改动文件：
+  - `app/deploy.py`
+  - `docs/maintenance-log.md`
+- 处理结果：
+  - 启动期 `_run_accounts` 包裹 try/except，失败只记录 `Initial collection run failed, scheduler will still start`，保证调度器照常注册。
+  - 另核实当日 `My Time at Sandrock` 并非真实可领取条目：`seller=Epic Dev Test Account`、`categories` 含 `freegames/vaulted`、`effectiveDate=2060-12-08`、`totalPrice=0`、`urlSlug=holidaysale-mysterygame2-2026`，US/CN 两区一致，属冬促神秘游戏占位壳，点击后弹 `Device not supported`，本身不可购买。
