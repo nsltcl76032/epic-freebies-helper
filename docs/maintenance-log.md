@@ -1845,6 +1845,9 @@
   - `app/deploy.py`
   - `docs/maintenance-log.md`
 - 处理结果：
-  - 引入 `OrTrigger`，把周常任务改为两个 CronTrigger 的组合：周四 23:30（轮换前探测）+ 周五 00:30/01:30/02:30/03:30（轮换后领取）。
-  - 用容器内真实 APScheduler 推演下一个 12 次触发时刻，结果为 `Thu 23:30 → Fri 00:30/01:30/02:30/03:30` 每周循环，符合预期。
-  - `python3 -m py_compile app/deploy.py` 通过。
+  - 按后续要求改为「每天检测」策略：移除依赖轮换星期的周常任务，改为每日 `DAILY_CHECK_HOUR`/`DAILY_CHECK_MINUTE`（默认 00:30 CST）执行一次领取检查，与原有 08:00 每日任务形成 00:30 + 08:00 两次/天的覆盖。已拥有条目由订单历史去重，重复检查成本很低。
+  - 不再硬编码「周四/周五」，因此不会再因 Epic 调整轮换时间或出现闪限免而漏领。
+  - `python3 -m py_compile app/deploy.py` 通过；`docker compose config` 校验通过。
+- 追加记录（同日，打码模型限额）：
+  - 补领时 checkout 安全质询无法求解，日志报 `429 Your project has exceeded its monthly spending cap`，即 Gemini 项目月度额度用尽，`gemini-3.7/3.8-flash` 全部不可用。
+  - 实测同一网关下 `gpt-5.6-luna` / `gpt-6-luna` 正常且支持视觉输入，已将 `GLM_MODEL` 切换为 `gpt-5.6-luna`。

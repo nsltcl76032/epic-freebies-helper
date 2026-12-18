@@ -18,7 +18,6 @@ from contextlib import suppress
 from datetime import datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from loguru import logger
 from pytz import timezone
@@ -307,28 +306,27 @@ async def deploy():
     # Initialize and configure async scheduler
     scheduler = AsyncIOScheduler()
 
-    # Strategy 1: Thursday 23:30 to Friday 03:30, every hour (Beijing Time)
-    # Epic rotates free games Thursday 16:00 UTC, i.e. Friday 00:00 Asia/Shanghai.
-    # A single CronTrigger cannot mix "Thursday 23:30" with "Friday 00:30-03:30":
-    # day_of_week ANDs with every hour, so hours 0-3 would fire on Thursday morning,
-    # ~16h BEFORE the rotation. Two cron triggers combined with OrTrigger keep the
-    # pre-rotation probe and the four post-rotation attempts on the correct days.
+    # Strategy 1: daily claim check (default 00:30 Beijing Time)
+    # Epic rotates free games Thursday 16:00 UTC (Friday 00:00 Asia/Shanghai), but
+    # flash promotions and external giveaways appear at arbitrary times. Hard-coding
+    # the rotation weekday silently missed the post-rotation window, so instead run a
+    # plain daily check: it claims whatever is currently claimable and skips titles
+    # already in the library via order history, which keeps repeat runs cheap.
+    check_hour = os.getenv("DAILY_CHECK_HOUR", "0").strip() or "0"
+    check_minute = os.getenv("DAILY_CHECK_MINUTE", "30").strip() or "30"
     scheduler.add_job(
         _run_accounts,
-        trigger=OrTrigger(
-            [
-                CronTrigger(day_of_week="thu", hour="23", minute="30", timezone="Asia/Shanghai"),
-                CronTrigger(day_of_week="fri", hour="0-3", minute="30", timezone="Asia/Shanghai"),
-            ]
-        ),
-        id="weekly_epic_games_task",
-        name="weekly_epic_games_task",
+        trigger=CronTrigger(hour=check_hour, minute=check_minute, timezone="Asia/Shanghai"),
+        id="daily_claim_check_task",
+        name="daily_claim_check_task",
         args=[headless],
         replace_existing=False,
         max_instances=1,
     )
 
-    # Strategy 2: Daily (defaults to 08:00 AM Beijing Time, configurable via DAILY_RUN_HOUR / DAILY_RUN_MINUTE)
+    # Strategy 2: daily follow-up sweep (defaults to 08:00 AM Beijing Time,
+    # configurable via DAILY_RUN_HOUR / DAILY_RUN_MINUTE) — re-checks after the
+    # overnight check so late-appearing giveaways are still collected.
     daily_hour = os.getenv("DAILY_RUN_HOUR", "8").strip() or "8"
     daily_minute = os.getenv("DAILY_RUN_MINUTE", "0").strip() or "0"
     scheduler.add_job(
