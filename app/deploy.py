@@ -18,6 +18,7 @@ from contextlib import suppress
 from datetime import datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from loguru import logger
 from pytz import timezone
@@ -307,10 +308,18 @@ async def deploy():
     scheduler = AsyncIOScheduler()
 
     # Strategy 1: Thursday 23:30 to Friday 03:30, every hour (Beijing Time)
+    # Epic rotates free games Thursday 16:00 UTC, i.e. Friday 00:00 Asia/Shanghai.
+    # A single CronTrigger cannot mix "Thursday 23:30" with "Friday 00:30-03:30":
+    # day_of_week ANDs with every hour, so hours 0-3 would fire on Thursday morning,
+    # ~16h BEFORE the rotation. Two cron triggers combined with OrTrigger keep the
+    # pre-rotation probe and the four post-rotation attempts on the correct days.
     scheduler.add_job(
         _run_accounts,
-        trigger=CronTrigger(
-            day_of_week="thu", hour="23,0,1,2,3", minute="30", timezone="Asia/Shanghai"
+        trigger=OrTrigger(
+            [
+                CronTrigger(day_of_week="thu", hour="23", minute="30", timezone="Asia/Shanghai"),
+                CronTrigger(day_of_week="fri", hour="0-3", minute="30", timezone="Asia/Shanghai"),
+            ]
         ),
         id="weekly_epic_games_task",
         name="weekly_epic_games_task",

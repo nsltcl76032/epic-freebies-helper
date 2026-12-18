@@ -1831,3 +1831,20 @@
   - 自动识别并过滤第三方 Key 活动，保留商城原生产品页面并规范化 URL。
   - 支持从 `volumes/custom_urls.txt` 读取自定义游戏/DLC 链接一并自动下单。
   - 在 `EpicAgent._check_orders` 中完成全自动发现注入与已拥有资产去重。
+
+## 2026-12-18 — 周常任务漏领根因修复：CronTrigger 字段互斥导致周五凌晨窗口不存在
+
+- 症状：
+  - Epic 于 2026-12-18 00:00 CST 上架限时 24 小时免费游戏 My Time at Sandrock，但当日 00:30–03:30 没有任何领取尝试，首次尝试被推迟到 08:00 的每日任务。
+  - 08:00 那轮在 checkout 阶段撞上 Cloudflare 托管质询（instant_checkout_not_reached），打码适配器记录 `Ignoring stale or untracked hCaptcha payload response` 未实际解题，随后对账阶段所有 `page.goto` 15s 超时，最终 `Failed to confirm claim flow`，游戏未领取。
+- 根因判断：
+  - `app/deploy.py` 的周常任务使用 `CronTrigger(day_of_week="thu", hour="23,0,1,2,3", minute="30")`，注释声称覆盖「Thursday 23:30 → Friday 03:30」。APScheduler 各字段为 AND 关系，`day_of_week="thu"` 会把 hour 中的 0/1/2/3 全部约束到周四凌晨，实际触发为周四 00:30/01:30/02:30/03:30 与周四 23:30。
+  - Epic 轮换时间为周四 16:00 UTC（= 周五 00:00 CST），因此轮换后的 00:30–03:30 四个领取窗口根本不存在，新游戏只能等 08:00 每日任务兜底（晚 8 小时）。对 24 小时闪限免而言意味着可能彻底错过。
+  - 次要因素：glash 中 `RuleSet/Epic` 指向的「🎮 游戏平台」组选中 DIRECT，glash 日志出现大量 `dial tcp 104.18.x.x:443: i/o timeout`，加剧了导航超时。
+- 改动文件：
+  - `app/deploy.py`
+  - `docs/maintenance-log.md`
+- 处理结果：
+  - 引入 `OrTrigger`，把周常任务改为两个 CronTrigger 的组合：周四 23:30（轮换前探测）+ 周五 00:30/01:30/02:30/03:30（轮换后领取）。
+  - 用容器内真实 APScheduler 推演下一个 12 次触发时刻，结果为 `Thu 23:30 → Fri 00:30/01:30/02:30/03:30` 每周循环，符合预期。
+  - `python3 -m py_compile app/deploy.py` 通过。
